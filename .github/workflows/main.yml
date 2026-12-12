@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       arch:
-        description: 'Architecture (amd64 for 64-bit or i386 for 32-bit)'
+        description: 'Architecture (amd64 or i386)'
         required: true
         default: 'amd64'
         type: choice
@@ -29,5 +29,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: Abdou-OS-${{ inputs.arch }}-ISO
-        path: Abdou-OS-*.iso
+          path: Abdou-OS-*.iso
           retention-days: 14
