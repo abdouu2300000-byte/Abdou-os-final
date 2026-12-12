@@ -55,7 +55,7 @@ apt-get install -y --no-install-recommends \
   xorg xserver-xorg-video-all pulseaudio pavucontrol alsa-utils xdotool \
   xfce4 xfce4-whiskermenu-plugin xfce4-power-manager xfce4-pulseaudio-plugin xfce4-clipman xautolock plank lightdm \
   chromium thunar xfce4-terminal xfce4-screenshooter file-roller p7zip-full unzip calamares calamares-settings-debian \
-  vlc abiword atril pinta galculator mousepad warpinator simplescreenrecorder redshift timeshift x11-utils catfish uget ristretto xfce4-notes gparted ncdu lightdm-gtk-greeter fonts-noto-core \
+  vlc abiword atril mtpaint galculator mousepad  simplescreenrecorder redshift timeshift x11-utils catfish uget ristretto  gparted ncdu lightdm-gtk-greeter fonts-noto-core \
   supertux gnome-chess gnome-mines aisleriot \
   python3 python3-gi python3-psutil gir1.2-gtk-3.0 \
   zram-tools tlp plymouth libnotify-bin neofetch wine curl ca-certificates
