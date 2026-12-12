@@ -29,5 +29,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: Abdou-OS-${{ inputs.arch }}-ISO
-          path: "**/Abdou-OS-*.iso"
+        path: Abdou-OS-*.iso
           retention-days: 14
