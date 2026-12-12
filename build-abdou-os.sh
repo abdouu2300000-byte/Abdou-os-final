@@ -507,7 +507,8 @@ echo "[6/6] Building SquashFS and Bootable ISO ($ISO_OUT)..."
 cp "$WORK_DIR/chroot"/boot/vmlinuz-* "$WORK_DIR/image/live/vmlinuz"
 cp "$WORK_DIR/chroot"/boot/initrd.img-* "$WORK_DIR/image/live/initrd"
 
-mksquashfs "$WORK_DIR/chroot" "$WORK_DIR/image/live/filesystem.squashfs" -comp xz -e boot
+umount -lf "$WORK_DIR/chroot/dev" "$WORK_DIR/chroot/proc" "$WORK_DIR/chroot/sys" || true
+mksquashfs "$WORK_DIR/chroot" "$WORK_DIR/image/live/filesystem.squashfs" -comp xz -e boot proc sys dev tmp run
 
 cat << 'GRUB_EOF' > "$WORK_DIR/image/boot/grub/grub.cfg"
 set timeout=1
