@@ -498,7 +498,7 @@ Categories=System;
 CAL_EOF
 chmod +x "$USER_HOME/Desktop/"*.desktop
 echo "neofetch" >> "$USER_HOME/.bashrc"
-echo "alias clean='sudo sh -c "sync; echo 3 > /proc/sys/vm/drop_caches" && rm -rf /tmp/* ~/.cache/thumbnails/* && echo RAM Cleaned!'" >> "$USER_HOME/.bashrc"
+echo 'alias clean="sudo sync && rm -rf /tmp/* ~/.cache/thumbnails/* && echo RAM Cleaned!"' >> "$USER_HOME/.bashrc"
 echo "alias update='sudo apt-get update && sudo apt-get upgrade -y'" >> "$USER_HOME/.bashrc"
 chroot "$WORK_DIR/chroot" update-desktop-database /usr/share/applications || true
 chroot "$WORK_DIR/chroot" chown -R abdou:abdou /home/abdou
