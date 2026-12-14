@@ -128,7 +128,6 @@ VERSION="1.0 (Ultra-Light)"
 ID=abdouos
 HOME_URL="https://github.com/abdouu2300000-byte/Abdou-os-final"
 OSREL_EOF
-cp /etc/os-release /usr/lib/os-release
 echo "Abdou OS 1.0 \n \l" > /etc/issue
 echo "Welcome to Abdou OS 1.0!" > /etc/motd
 mkdir -p /etc/default
