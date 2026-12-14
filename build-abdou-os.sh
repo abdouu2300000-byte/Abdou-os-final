@@ -2,8 +2,8 @@
 set -euo pipefail
 
 # ==============================================================================
-# Abdou OS — Final Complete Bootable ISO Builder
-# 64-bit | Ultra-Light 1GB RAM | English UI + AR/FR KB | macOS Top + Red/Black Dock
+# Abdou OS — Final Complete Bootable ISO Builder (Zero XFCE • 100% Custom Shell)
+# 64-bit | Ultra-Light 1GB RAM | Openbox + Custom Abdou Phone Bar & Win Taskbar
 # ==============================================================================
 
 ARCH="${1:-amd64}"
@@ -21,7 +21,7 @@ apt-get update
 apt-get install -y debootstrap squashfs-tools xorriso isolinux syslinux-common \
   grub-pc-bin grub-efi-amd64-bin mtools dosfstools
 
-echo "[2/6] Bootstrapping minimal Debian Bookworm rootfs ($ARCH)..."
+echo "[2/6] Bootstrapping minimal kernel base ($ARCH)..."
 rm -rf "$WORK_DIR"
 mkdir -p "$WORK_DIR"/{chroot,image/{live,isolinux,boot/grub}}
 debootstrap --arch="$ARCH" --variant=minbase bookworm "$WORK_DIR/chroot" http://deb.debian.org/debian/
@@ -37,11 +37,21 @@ cleanup() {
 }
 trap cleanup EXIT
 
-echo "[4/6] Installing Kernel, Drivers, XFCE, Apps, Fonts, Wine & Waydroid..."
+echo "[4/6] Installing Kernel, Wi-Fi/BT Firmware, Openbox, Apps, Wine32/64 & Waydroid..."
 cat << 'CHROOT_EOF' > "$WORK_DIR/chroot/tmp/setup_chroot.sh"
 #!/usr/bin/env bash
 set -e
 export DEBIAN_FRONTEND=noninteractive
+
+cat << 'APT_EOF' > /etc/apt/sources.list
+deb http://deb.debian.org/debian bookworm main contrib non-free non-free-firmware
+deb http://deb.debian.org/debian-security bookworm-security main contrib non-free non-free-firmware
+deb http://deb.debian.org/debian bookworm-updates main contrib non-free non-free-firmware
+APT_EOF
+
+if [[ "$(dpkg --print-architecture)" == "amd64" ]]; then
+  dpkg --add-architecture i386
+fi
 
 apt-get update
 if [[ "$(dpkg --print-architecture)" == "amd64" ]]; then
@@ -51,17 +61,28 @@ else
 fi
 
 apt-get install -y --no-install-recommends \
-  live-boot sudo systemd-sysv network-manager firmware-linux-free locales \
-  xorg xserver-xorg-video-all pulseaudio pavucontrol alsa-utils xdotool \
-  xfce4 xfce4-whiskermenu-plugin xfce4-power-manager xfce4-pulseaudio-plugin xfce4-clipman xautolock plank lightdm \
-  chromium thunar xfce4-terminal xfce4-screenshooter file-roller p7zip-full unzip calamares calamares-settings-debian \
-  vlc abiword atril mtpaint galculator mousepad  simplescreenrecorder redshift timeshift x11-utils catfish uget ristretto  gparted ncdu lightdm-gtk-greeter fonts-noto-core \
-  supertux gnome-chess gnome-mines aisleriot \
-  python3 python3-gi python3-psutil gir1.2-gtk-3.0 \
-  zram-tools tlp plymouth libnotify-bin neofetch wine curl ca-certificates
+  live-boot sudo systemd-sysv network-manager network-manager-gnome blueman rfkill wireless-tools \
+  firmware-linux-free firmware-iwlwifi firmware-realtek firmware-atheros locales \
+  xorg xserver-xorg-video-all xserver-xorg-video-intel arandr brightnessctl \
+  pulseaudio pavucontrol alsa-utils xdotool wmctrl gvfs gvfs-backends gvfs-fuse mtp-tools udisks2 ntfs-3g dosfstools \
+  openbox obconf feh xcompmgr pcmanfm lxterminal scrot dunst xautolock lightdm lightdm-gtk-greeter \
+  chromium file-roller p7zip-full unzip calamares calamares-settings-debian \
+  vlc abiword atril mtpaint galculator mousepad simplescreenrecorder guvcview v4l-utils redshift timeshift x11-utils catfish uget ristretto gparted ncdu \
+  fonts-noto-core supertux gnome-chess gnome-mines aisleriot \
+  python3 python3-gi python3-gi-cairo python3-psutil gir1.2-gtk-3.0 \
+  zram-tools tlp plymouth libnotify-bin espeak-ng neofetch weston curl ca-certificates
 
-# English UI + Arabic & French keyboard (Alt+Shift to switch)
+if [[ "$(dpkg --print-architecture)" == "amd64" ]]; then
+  apt-get install -y --no-install-recommends wine wine32 wine64 || apt-get install -y wine || true
+else
+  apt-get install -y --no-install-recommends wine || true
+fi
+
+# Generate English, Arabic, and French locales
 sed -i 's/^# *en_US.UTF-8/en_US.UTF-8/' /etc/locale.gen
+sed -i 's/^# *ar_DZ.UTF-8/ar_DZ.UTF-8/' /etc/locale.gen
+sed -i 's/^# *ar_EG.UTF-8/ar_EG.UTF-8/' /etc/locale.gen
+sed -i 's/^# *fr_FR.UTF-8/fr_FR.UTF-8/' /etc/locale.gen
 locale-gen
 update-locale LANG=en_US.UTF-8
 
@@ -75,12 +96,43 @@ KB_EOF
 # Max Power & RAM Saving for 1GB RAM PCs
 echo -e "ALGO=lz4\nPERCENT=60" > /etc/default/zramswap
 echo "abdou-os" > /etc/hostname
-sed -i 's/PRETTY_NAME=.*/PRETTY_NAME="Abdou OS 1.0 Lite"/' /etc/os-release || true
 echo "vm.swappiness=10" >> /etc/sysctl.conf
 systemctl enable tlp || true
-for svc in cups bluetooth avahi-daemon; do
+systemctl enable NetworkManager || true
+
+cat << 'SVC_EOF' > /etc/systemd/system/abdou-autoclean.service
+[Unit]
+Description=Abdou OS Auto-Clean Temp Caches on Shutdown
+DefaultDependencies=no
+Before=shutdown.target reboot.target halt.target
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh -c "rm -rf /tmp/* /home/abdou/.cache/thumbnails/* /home/abdou/.cache/chromium/Default/Cache/*"
+
+[Install]
+WantedBy=halt.target reboot.target shutdown.target
+SVC_EOF
+systemctl enable abdou-autoclean.service || true
+
+for svc in cups avahi-daemon; do
   systemctl disable "$svc" 2>/dev/null || true
 done
+
+# 100% Abdou OS Branding (remove Debian identity strings)
+cat << 'OSREL_EOF' > /etc/os-release
+PRETTY_NAME="Abdou OS 1.0"
+NAME="Abdou OS"
+VERSION_ID="1.0"
+VERSION="1.0 (Ultra-Light)"
+ID=abdouos
+HOME_URL="https://github.com/abdouu2300000-byte/Abdou-os-final"
+OSREL_EOF
+cp /etc/os-release /usr/lib/os-release
+echo "Abdou OS 1.0 \n \l" > /etc/issue
+echo "Welcome to Abdou OS 1.0!" > /etc/motd
+mkdir -p /etc/default
+echo 'GRUB_DISTRIBUTOR="Abdou OS"' >> /etc/default/grub
 
 # Lightweight system-wide ad-blocking via /etc/hosts
 curl -sL "https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts" >> /etc/hosts || true
@@ -91,7 +143,7 @@ if [[ "$(dpkg --print-architecture)" == "amd64" ]]; then
   systemctl disable waydroid-container.service || true
 fi
 
-useradd -m -s /bin/bash -G sudo abdou || true
+useradd -m -s /bin/bash -G sudo,netdev,bluetooth,plugdev abdou || true
 echo "abdou:abdou" | chpasswd
 mkdir -p /etc/sudoers.d
 echo "abdou ALL=(ALL) NOPASSWD:ALL" > /etc/sudoers.d/abdou
@@ -101,7 +153,7 @@ cat << 'LDM_EOF' > /etc/lightdm/lightdm.conf
 [Seat:*]
 autologin-user=abdou
 autologin-user-timeout=0
-user-session=xfce
+user-session=openbox
 LDM_EOF
 
 cat << 'GREET_EOF' > /etc/lightdm/lightdm-gtk-greeter.conf
@@ -119,7 +171,7 @@ chmod +x "$WORK_DIR/chroot/tmp/setup_chroot.sh"
 chroot "$WORK_DIR/chroot" /tmp/setup_chroot.sh
 rm -f "$WORK_DIR/chroot/tmp/setup_chroot.sh"
 
-echo "[5/6] Configuring Abdou OS UI, Cybromium Start Page, Dock Zoom & Apps..."
+echo "[5/6] Configuring Custom Abdou OS Shell, Phone Bar, Windows Taskbar & Apps..."
 mkdir -p "$WORK_DIR/chroot/usr/share/backgrounds" "$WORK_DIR/chroot/usr/share/abdou-os"
 cp assets/abdou-wallpaper.jpg "$WORK_DIR/chroot/usr/share/backgrounds/abdou-os.jpg"
 cp assets/abdou-chime.wav "$WORK_DIR/chroot/usr/share/abdou-os/chime.wav"
@@ -128,11 +180,55 @@ cp apps/abdou-optimizer.py "$WORK_DIR/chroot/usr/local/bin/abdou-optimizer"
 cp apps/abdou-oobe.py "$WORK_DIR/chroot/usr/local/bin/abdou-oobe"
 cp apps/abdou-play.py "$WORK_DIR/chroot/usr/local/bin/abdou-play"
 cp apps/abdou-ram-pill.py "$WORK_DIR/chroot/usr/local/bin/abdou-ram-pill"
+cp apps/abdou-taskbar.py "$WORK_DIR/chroot/usr/local/bin/abdou-taskbar"
 cp apps/abdou-updater.py "$WORK_DIR/chroot/usr/local/bin/abdou-updater"
 cp apps/abdou-screensaver.py "$WORK_DIR/chroot/usr/local/bin/abdou-screensaver"
 cp apps/abdou-control-center.py "$WORK_DIR/chroot/usr/local/bin/abdou-control-center"
 cp apps/abdou-usb-writer.py "$WORK_DIR/chroot/usr/local/bin/abdou-usb-writer"
+cp apps/abdou-ai.py "$WORK_DIR/chroot/usr/local/bin/abdou-ai"
+cp apps/abdou-screen-filter.py "$WORK_DIR/chroot/usr/local/bin/abdou-screen-filter"
+
+# Auto-launchers for double-clicking .exe/.msi and .apk files
+cat << 'RUN_EOF' > "$WORK_DIR/chroot/usr/local/bin/abdou-run-exe"
+#!/usr/bin/env bash
+FILE="$1"
+notify-send "Abdou OS • Windows Layer" "Launching $(basename "$FILE")..." || true
+wineserver -p >/dev/null 2>&1 || true
+exec wine "$FILE"
+RUN_EOF
+
+cat << 'RUN_EOF' > "$WORK_DIR/chroot/usr/local/bin/abdou-run-apk"
+#!/usr/bin/env bash
+FILE="$1"
+notify-send "Abdou OS • Android Layer" "Preparing $(basename "$FILE")..." || true
+if [ ! -f /var/lib/waydroid/waydroid.cfg ]; then
+  lxterminal --title="Abdou Android First-Time Setup" -e "bash -c 'echo Initializing Abdou Android Engine...; sudo waydroid init -s VANILLA && sudo systemctl start waydroid-container && waydroid app install \"$FILE\"; read -p Done_Press_Enter...'"
+  exit 0
+fi
+sudo systemctl start waydroid-container
+if ! pgrep -x weston >/dev/null; then
+  weston --width=1024 --height=680 >/dev/null 2>&1 &
+  sleep 2
+fi
+waydroid app install "$FILE"
+WAYLAND_DISPLAY=wayland-1 waydroid show-full-ui >/dev/null 2>&1 &
+RUN_EOF
+
 chmod +x "$WORK_DIR/chroot/usr/local/bin/"abdou-*
+
+# Custom Abdou OS ASCII Logo for Terminal (neofetch)
+cat << 'LOGO_EOF' > "$WORK_DIR/chroot/usr/share/abdou-os/logo.txt"
+${c1}           AAA
+${c1}          AAAAA
+${c1}         AAAAAAA
+${c1}        AAA   AAA
+${c1}       AAA     AAA
+${c1}      AAAAAAAAAAAAA
+${c1}     AAAAAAAAAAAAAAA
+${c1}    AAA           AAA
+${c1}   AAA             AAA
+${c7}  Abdou OS 1.0 • Ultra-Light
+LOGO_EOF
 
 # Custom Cybromium Start Page
 cat << 'HTML_EOF' > "$WORK_DIR/chroot/usr/share/abdou-os/start.html"
@@ -164,7 +260,7 @@ cat << 'DESK_EOF' > "$WORK_DIR/chroot/usr/share/applications/abdou-triple.deskto
 [Desktop Entry]
 Name=Abdou Triple Support
 Exec=abdou-triple-support
-Icon=applications-system
+Icon=applications-other
 Type=Application
 Categories=System;
 DESK_EOF
@@ -180,29 +276,11 @@ DESK_EOF
 
 cat << 'DESK_EOF' > "$WORK_DIR/chroot/usr/share/applications/abdou-play.desktop"
 [Desktop Entry]
-Name=Abdou Play
+Name=Abdou Store
 Exec=abdou-play
 Icon=system-software-install
 Type=Application
 Categories=System;
-DESK_EOF
-
-cat << 'DESK_EOF' > "$WORK_DIR/chroot/usr/share/applications/abdou-updater.desktop"
-[Desktop Entry]
-Name=Abdou Drivers & Updater
-Exec=abdou-updater
-Icon=system-software-update
-Type=Application
-Categories=System;
-DESK_EOF
-
-cat << 'DESK_EOF' > "$WORK_DIR/chroot/usr/share/applications/abdou-netinfo.desktop"
-[Desktop Entry]
-Name=Abdou Network & IP Info
-Exec=xfce4-terminal -e "bash -c 'ip -brief addr; echo ---; nmcli dev status; read -p Press_Enter...'"
-Icon=network-wired
-Type=Application
-Categories=Network;System;
 DESK_EOF
 
 cat << 'DESK_EOF' > "$WORK_DIR/chroot/usr/share/applications/abdou-control-center.desktop"
@@ -214,47 +292,47 @@ Type=Application
 Categories=System;
 DESK_EOF
 
-cat << 'DESK_EOF' > "$WORK_DIR/chroot/usr/share/applications/abdou-xkill.desktop"
+cat << 'DESK_EOF' > "$WORK_DIR/chroot/usr/share/applications/abdou-ai.desktop"
 [Desktop Entry]
-Name=Kill Frozen Window (xkill)
-Exec=xkill
-Icon=process-stop
+Name=Abdou AI Assistant
+Exec=abdou-ai
+Icon=system-search
 Type=Application
-Categories=System;
+Categories=System;Utility;
 DESK_EOF
 
-cat << 'DESK_EOF' > "$WORK_DIR/chroot/usr/share/applications/abdou-refresh.desktop"
+cat << 'DESK_EOF' > "$WORK_DIR/chroot/usr/share/applications/abdou-camera.desktop"
 [Desktop Entry]
-Name=Abdou Refresh Desktop
-Exec=sh -c "xfce4-panel -r && xfwm4 --replace &"
-Icon=view-refresh
+Name=Abdou Camera
+Exec=guvcview
+Icon=camera-web
 Type=Application
-Categories=System;
+Categories=AudioVideo;Video;
 DESK_EOF
 
-cat << 'DESK_EOF' > "$WORK_DIR/chroot/usr/share/applications/abdou-usb-writer.desktop"
+cat << 'DESK_EOF' > "$WORK_DIR/chroot/usr/share/applications/abdou-disks.desktop"
 [Desktop Entry]
-Name=Abdou USB ISO Writer
-Exec=abdou-usb-writer
-Icon=drive-removable-media
-Type=Application
-Categories=System;
-DESK_EOF
-
-cat << 'DESK_EOF' > "$WORK_DIR/chroot/usr/share/applications/abdou-disk-usage.desktop"
-[Desktop Entry]
-Name=Abdou Disk Space Analyzer (ncdu)
-Exec=xfce4-terminal -e "ncdu /home/abdou"
+Name=My Computer (All Disks)
+Exec=pcmanfm computer:///
 Icon=drive-harddisk
 Type=Application
-Categories=System;
+Categories=System;FileManager;
 DESK_EOF
 
 cat << 'DESK_EOF' > "$WORK_DIR/chroot/usr/share/applications/abdou-apk-handler.desktop"
 [Desktop Entry]
 Name=Install APK with Abdou Waydroid
-Exec=sh -c "sudo systemctl start waydroid-container && waydroid app install %f"
+Exec=/usr/local/bin/abdou-run-apk %f
 MimeType=application/vnd.android.package-archive;
+NoDisplay=true
+Type=Application
+DESK_EOF
+
+cat << 'DESK_EOF' > "$WORK_DIR/chroot/usr/share/applications/abdou-wine-handler.desktop"
+[Desktop Entry]
+Name=Run Windows App with Abdou Wine
+Exec=/usr/local/bin/abdou-run-exe %f
+MimeType=application/x-ms-dos-executable;application/vnd.microsoft.portable-executable;application/x-msi;
 NoDisplay=true
 Type=Application
 DESK_EOF
@@ -269,74 +347,55 @@ Categories=Network;WebBrowser;
 DESK_EOF
 
 USER_HOME="$WORK_DIR/chroot/home/abdou"
-mkdir -p "$USER_HOME/.config/xfce4/xfconf/xfce-perchannel-xml" \
-         "$USER_HOME/.config/autostart" \
-         "$USER_HOME/.config/plank/dock1" \
-         "$USER_HOME/.local/share/plank/themes/AbdouRed" \
-         "$USER_HOME/Desktop"
+mkdir -p "$USER_HOME/.config/openbox" "$USER_HOME/.config/gtk-3.0" "$USER_HOME/Desktop"
 
-# Plank Dock: Zoom enabled + Dark theme with Red border
-cat << 'PLANK_EOF' > "$USER_HOME/.local/share/plank/themes/AbdouRed/dock.theme"
-[PlankTheme]
-TopRoundness=8
-BottomRoundness=0
-LineWidth=2
-OuterStrokeColor=220;;38;;38;;230
-FillStartColor=15;;15;;18;;220
-FillEndColor=10;;10;;12;;235
-InnerStrokeColor=255;;255;;255;;25
-PLANK_EOF
+# Dark GTK3 Theme
+cat << 'GTK_EOF' > "$USER_HOME/.config/gtk-3.0/settings.ini"
+[Settings]
+gtk-theme-name=Adwaita-dark
+gtk-application-prefer-dark-theme=1
+GTK_EOF
 
-mkdir -p "$USER_HOME/.config/plank/dock1/launchers"
-for app in cybromium thunar abdou-play abdou-triple abdou-optimizer abdou-control-center; do
-  cat << DOCK_EOF > "$USER_HOME/.config/plank/dock1/launchers/${app}.dockitem"
-[PlankDockItemPreferences]
-Launcher=file:///usr/share/applications/${app}.desktop
-DOCK_EOF
-done
-
-cat << 'DCONF_EOF' > "$USER_HOME/.config/plank/dock1/settings"
-[net/launchpad/plank/docks/dock1]
-theme='AbdouRed'
-zoom-enabled=true
-zoom-percent=150
-icon-size=44
-position='bottom'
-DCONF_EOF
-
-# Wallpaper
-cat << 'XML_EOF' > "$USER_HOME/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-desktop.xml"
+# Openbox Window Manager Config (Windows-style right buttons, dark theme, shortcuts)
+cat << 'OB_EOF' > "$USER_HOME/.config/openbox/rc.xml"
 <?xml version="1.0" encoding="UTF-8"?>
-<channel name="xfce4-desktop" version="1.0">
-  <property name="backdrop" type="empty">
-    <property name="screen0" type="empty">
-      <property name="monitor0" type="empty">
-        <property name="workspace0" type="empty">
-          <property name="last-image" type="string" value="/usr/share/backgrounds/abdou-os.jpg"/>
-          <property name="image-style" type="int" value="5"/>
-        </property>
-      </property>
-      <property name="monitorVirtual1" type="empty">
-        <property name="workspace0" type="empty">
-          <property name="last-image" type="string" value="/usr/share/backgrounds/abdou-os.jpg"/>
-          <property name="image-style" type="int" value="5"/>
-        </property>
-      </property>
-    </property>
-  </property>
-</channel>
-XML_EOF
+<openbox_config xmlns="http://openbox.org/3.4/rc">
+  <theme>
+    <name>Nightmare</name>
+    <titleLayout>NLIMC</titleLayout>
+  </theme>
+  <margins>
+    <top>38</top>
+    <bottom>46</bottom>
+    <left>0</left>
+    <right>0</right>
+  </margins>
+  <keyboard>
+    <keybind key="C-A-t"><action name="Execute"><command>lxterminal</command></action></keybind>
+    <keybind key="Print"><action name="Execute"><command>scrot /home/abdou/Desktop/screenshot.png</command></action></keybind>
+  </keyboard>
+</openbox_config>
+OB_EOF
 
-# Windows-style window buttons on the right (Minimize, Maximize, Close)
-cat << 'XML_EOF' > "$USER_HOME/.config/xfce4/xfconf/xfce-perchannel-xml/xfwm4.xml"
-<?xml version="1.0" encoding="UTF-8"?>
-<channel name="xfwm4" version="1.0">
-  <property name="general" type="empty">
-    <property name="button_layout" type="string" value="O|HMC"/>
-    <property name="use_compositing" type="bool" value="false"/>
-  </property>
-</channel>
-XML_EOF
+# Openbox Autostart: Wallpaper, Desktop, Keyboard Light, Wi-Fi/BT, Custom Top Phone Bar, Custom Bottom Taskbar
+cat << 'AUTO_EOF' > "$USER_HOME/.config/openbox/autostart"
+setxkbmap -layout us,ara,fr -option grp:alt_shift_toggle &
+xset led 3 &
+xcompmgr -n &
+feh --bg-scale /usr/share/backgrounds/abdou-os.jpg &
+pcmanfm --desktop &
+dunst &
+nm-applet &
+blueman-applet &
+abdou-ram-pill &
+abdou-taskbar &
+xautolock -time 15 -locker abdou-screensaver &
+(sleep 2 && pactl set-sink-mute @DEFAULT_SINK@ 0 && pactl set-sink-volume @DEFAULT_SINK@ 80% && aplay -q /usr/share/abdou-os/chime.wav) &
+if [ ! -f ~/.abdou_oobe_done ]; then
+  (abdou-oobe && touch ~/.abdou_oobe_done) &
+fi
+AUTO_EOF
+chmod +x "$USER_HOME/.config/openbox/autostart"
 
 # Plymouth boot splash with Abdou OS red/black A logo
 mkdir -p "$WORK_DIR/chroot/usr/share/plymouth/themes/abdou"
@@ -360,133 +419,17 @@ resized = wallpaper_image.Scale(screen_width, screen_height);
 sprite = Sprite(resized);
 sprite.SetZ(-100);
 SCR_EOF
-chroot "$WORK_DIR/chroot" plymouth-set-default-theme abdou || true
+mkdir -p "$WORK_DIR/chroot/etc/initramfs-tools/conf.d"
+echo "FRAMEBUFFER=y" > "$WORK_DIR/chroot/etc/initramfs-tools/conf.d/splash"
+chroot "$WORK_DIR/chroot" plymouth-set-default-theme -R abdou || true
 
-# 3-second notification timeout
-cat << 'XML_EOF' > "$USER_HOME/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-notifyd.xml"
-<?xml version="1.0" encoding="UTF-8"?>
-<channel name="xfce4-notifyd" version="1.0">
-  <property name="expire-timeout" type="int" value="3"/>
-</channel>
-XML_EOF
-
-# Dark theme
-cat << 'XML_EOF' > "$USER_HOME/.config/xfce4/xfconf/xfce-perchannel-xml/xsettings.xml"
-<?xml version="1.0" encoding="UTF-8"?>
-<channel name="xsettings" version="1.0">
-  <property name="Net" type="empty">
-    <property name="ThemeName" type="string" value="Adwaita-dark"/>
-  </property>
-</channel>
-XML_EOF
-
-# Top macOS-style panel + Side Windows-style Start Menu
-cat << 'XML_EOF' > "$USER_HOME/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-panel.xml"
-<?xml version="1.0" encoding="UTF-8"?>
-<channel name="xfce4-panel" version="1.0">
-  <property name="configver" type="int" value="2"/>
-  <property name="panels" type="array">
-    <value type="int" value="1"/>
-    <value type="int" value="2"/>
-    <property name="panel-1" type="empty">
-      <property name="position" type="string" value="p=6;x=0;y=0"/>
-      <property name="length" type="uint" value="100"/>
-      <property name="position-locked" type="bool" value="true"/>
-      <property name="size" type="uint" value="28"/>
-      <property name="plugin-ids" type="array">
-        <value type="int" value="1"/>
-        <value type="int" value="2"/>
-        <value type="int" value="3"/>
-        <value type="int" value="6"/>
-        <value type="int" value="7"/>
-        <value type="int" value="4"/>
-        <value type="int" value="8"/>
-      </property>
-    </property>
-    <property name="panel-2" type="empty">
-      <property name="position" type="string" value="p=11;x=1200;y=350"/>
-      <property name="mode" type="uint" value="1"/>
-      <property name="length" type="uint" value="1"/>
-      <property name="size" type="uint" value="44"/>
-      <property name="plugin-ids" type="array">
-        <value type="int" value="5"/>
-      </property>
-    </property>
-  </property>
-  <property name="plugins" type="empty">
-    <property name="plugin-1" type="string" value="tasklist"/>
-    <property name="plugin-2" type="string" value="separator"><property name="expand" type="bool" value="true"/></property>
-    <property name="plugin-3" type="string" value="systray"/>
-    <property name="plugin-4" type="string" value="clock"><property name="digital-format" type="string" value="%Y-%m-%d  %H:%M"/></property>
-    <property name="plugin-5" type="string" value="whiskermenu"/>
-    <property name="plugin-6" type="string" value="pulseaudio"/>
-    <property name="plugin-7" type="string" value="power-manager-plugin"/>
-    <property name="plugin-8" type="string" value="actions"/>
-  </property>
-</channel>
-XML_EOF
-
-cat << 'XML_EOF' > "$USER_HOME/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-keyboard-shortcuts.xml"
-<?xml version="1.0" encoding="UTF-8"?>
-<channel name="xfce4-keyboard-shortcuts" version="1.0">
-  <property name="commands" type="empty">
-    <property name="custom" type="empty">
-      <property name="&lt;Primary&gt;&lt;Alt&gt;t" type="string" value="xfce4-terminal"/>
-      <property name="Print" type="string" value="xfce4-screenshooter"/>
-      <property name="Super_L" type="string" value="xfce4-popup-whiskermenu"/>
-    </property>
-  </property>
-</channel>
-XML_EOF
-
-cat << 'AUTO_EOF' > "$USER_HOME/.config/autostart/abdou-audio-clip.desktop"
-[Desktop Entry]
-Type=Application
-Name=Abdou Audio & Clipboard
-Exec=sh -c "xfce4-clipman & sleep 2 && pactl set-sink-mute @DEFAULT_SINK@ 0 && pactl set-sink-volume @DEFAULT_SINK@ 80% && aplay -q /usr/share/abdou-os/chime.wav"
-X-GNOME-Autostart-enabled=true
-AUTO_EOF
-
-mkdir -p "$USER_HOME/.config/xfce4/panel"
-cat << 'WHISK_EOF' > "$USER_HOME/.config/xfce4/panel/whiskermenu-5.rc"
-favorites=cybromium.desktop,abdou-play.desktop,abdou-triple.desktop,abdou-optimizer.desktop,xfce4-terminal.desktop
-WHISK_EOF
-
-cat << 'AUTO_EOF' > "$USER_HOME/.config/autostart/abdou-screensaver.desktop"
-[Desktop Entry]
-Type=Application
-Name=Abdou Screensaver
-Exec=xautolock -time 15 -locker abdou-screensaver
-X-GNOME-Autostart-enabled=true
-AUTO_EOF
-
-cat << 'AUTO_EOF' > "$USER_HOME/.config/autostart/plank.desktop"
-[Desktop Entry]
-Type=Application
-Name=Plank Dock
-Exec=plank
-X-GNOME-Autostart-enabled=true
-AUTO_EOF
-
-cat << 'AUTO_EOF' > "$USER_HOME/.config/autostart/abdou-ram-pill.desktop"
-[Desktop Entry]
-Type=Application
-Name=Abdou RAM Pill
-Exec=abdou-ram-pill
-X-GNOME-Autostart-enabled=true
-AUTO_EOF
-
-cat << 'AUTO_EOF' > "$USER_HOME/.config/autostart/abdou-oobe.desktop"
-[Desktop Entry]
-Type=Application
-Name=Abdou OOBE Setup
-Exec=sh -c "abdou-oobe && rm -f ~/.config/autostart/abdou-oobe.desktop"
-X-GNOME-Autostart-enabled=true
-AUTO_EOF
-
+cp "$WORK_DIR/chroot/usr/share/applications/abdou-ai.desktop" "$USER_HOME/Desktop/"
+cp "$WORK_DIR/chroot/usr/share/applications/abdou-camera.desktop" "$USER_HOME/Desktop/"
+cp "$WORK_DIR/chroot/usr/share/applications/abdou-disks.desktop" "$USER_HOME/Desktop/"
 cp "$WORK_DIR/chroot/usr/share/applications/abdou-triple.desktop" "$USER_HOME/Desktop/"
 cp "$WORK_DIR/chroot/usr/share/applications/abdou-optimizer.desktop" "$USER_HOME/Desktop/"
 cp "$WORK_DIR/chroot/usr/share/applications/abdou-play.desktop" "$USER_HOME/Desktop/"
+cp "$WORK_DIR/chroot/usr/share/applications/abdou-control-center.desktop" "$USER_HOME/Desktop/"
 cp "$WORK_DIR/chroot/usr/share/applications/cybromium.desktop" "$USER_HOME/Desktop/"
 cat << 'CAL_EOF' > "$USER_HOME/Desktop/install-abdou-os.desktop"
 [Desktop Entry]
@@ -497,9 +440,22 @@ Type=Application
 Categories=System;
 CAL_EOF
 chmod +x "$USER_HOME/Desktop/"*.desktop
-echo "neofetch" >> "$USER_HOME/.bashrc"
-echo 'alias clean="sudo sync && rm -rf /tmp/* ~/.cache/thumbnails/* && echo RAM Cleaned!"' >> "$USER_HOME/.bashrc"
-echo "alias update='sudo apt-get update && sudo apt-get upgrade -y'" >> "$USER_HOME/.bashrc"
+
+cat << 'BASH_EOF' >> "$USER_HOME/.bashrc"
+alias neofetch='neofetch --ascii /usr/share/abdou-os/logo.txt --ascii_colors 1 7 --disable packages'
+neofetch
+alias clean='sudo sh -c "sync; echo 3 > /proc/sys/vm/drop_caches" && rm -rf /tmp/* ~/.cache/thumbnails/* && echo RAM Cleaned!'
+alias update='sudo apt-get update && sudo apt-get upgrade -y'
+BASH_EOF
+
+cat << 'MIME_EOF' > "$USER_HOME/.config/mimeapps.list"
+[Default Applications]
+application/vnd.android.package-archive=abdou-apk-handler.desktop
+application/x-ms-dos-executable=abdou-wine-handler.desktop
+application/vnd.microsoft.portable-executable=abdou-wine-handler.desktop
+application/x-msi=abdou-wine-handler.desktop
+MIME_EOF
+
 chroot "$WORK_DIR/chroot" update-desktop-database /usr/share/applications || true
 chroot "$WORK_DIR/chroot" chown -R abdou:abdou /home/abdou
 
@@ -511,11 +467,12 @@ umount -lf "$WORK_DIR/chroot/dev" "$WORK_DIR/chroot/proc" "$WORK_DIR/chroot/sys"
 rm -rf "$WORK_DIR/chroot/tmp/"* "$WORK_DIR/chroot/run/"*
 mkdir -p "$WORK_DIR/chroot/"{dev,proc,sys,tmp,run}
 mksquashfs "$WORK_DIR/chroot" "$WORK_DIR/image/live/filesystem.squashfs" -comp xz -e boot
+
 cat << 'GRUB_EOF' > "$WORK_DIR/image/boot/grub/grub.cfg"
 set timeout=1
 set default=0
-menuentry "Abdou OS Live (64-bit • Ultra-Light 1GB RAM)" {
-    linux /live/vmlinuz boot=live components
+menuentry "Abdou OS 1.0 (64-bit • Ultra-Light 1GB RAM)" {
+    linux /live/vmlinuz boot=live persistence components quiet splash
     initrd /live/initrd
 }
 GRUB_EOF
